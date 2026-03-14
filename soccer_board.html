@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>サッカー得点ボード</title>
+    <style>
+        /* オフラインで動かすため、外部CSSは読み込まずここに記述します */
+        :root {
+            --team-a-color: #ef4444; /* 赤 */
+            --team-b-color: #3b82f6; /* 青 */
+            --bg-color: #1f2937;
+            --text-color: #ffffff;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
+        /* iOS Safariのバー対策として 100dvh を使用 */
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; background-color: var(--bg-color); color: var(--text-color); height: 100vh; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+        
+        /* 得点ボード部分 */
+        .scoreboard { display: flex; flex: 1; }
+        .team { flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; cursor: pointer; transition: opacity 0.1s; }
+        .team:active { opacity: 0.8; }
+        .team-a { background-color: var(--team-a-color); }
+        .team-b { background-color: var(--team-b-color); }
+        .team-name { font-size: 3vh; font-weight: bold; margin-bottom: 2vh; opacity: 0.9; cursor: pointer; padding: 1vh 2vh; border-radius: 8px; background-color: rgba(0,0,0,0.2); }
+        /* 下部エリアを広げた分、スコアサイズを少しだけ調整 */
+        .score { font-size: 35vh; font-weight: bold; line-height: 0.9; }
+        .hint { font-size: 2vh; opacity: 0.7; margin-top: 2vh; }
+
+        /* コントロール（タイマー等）部分 */
+        /* 高さを30vhから35vhに広げてボタン切れを防止 */
+        .controls-wrapper { height: 35vh; background-color: #111827; display: flex; flex-direction: column; }
+        .tabs { display: flex; background-color: #1f2937; }
+        .tab-btn { flex: 1; padding: 1.5vh; font-size: 2.5vh; background: none; color: #9ca3af; border: none; cursor: pointer; border-radius: 0; margin: 0; }
+        .tab-btn.active { background-color: #374151; color: white; font-weight: bold; }
+        .controls-content { flex: 1; padding: 2vh; display: flex; }
+        .panel { flex: 1; background-color: #374151; border-radius: 12px; padding: 2vh; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+        .time-display { font-size: 7vh; font-weight: monospace; letter-spacing: 2px; margin-bottom: 1vh; }
+        .btn-group { display: flex; gap: 1vh; }
+        button { background-color: #4b5563; color: white; border: none; padding: 1.5vh 3vh; font-size: 2.5vh; border-radius: 8px; cursor: pointer; font-weight: bold; touch-action: manipulation; }
+        button:active { background-color: #6b7280; transform: scale(0.98); }
+        .btn-primary { background-color: #10b981; }
+        .btn-primary:active { background-color: #059669; }
+        .btn-danger { background-color: #ef4444; }
+        
+        /* タイマー設定部分 */
+        .settings-row { display: flex; gap: 1vh; align-items: center; margin-bottom: 1vh; font-size: 2.5vh; }
+        input[type="number"] { width: 8vh; padding: 0.5vh; font-size: 2.5vh; border-radius: 4px; border: none; text-align: center; background-color: #e5e7eb; color: #111827; }
+        .timer-info { font-size: 2.5vh; margin-bottom: 1vh; color: #fcd34d; }
+
+        /* モーダル（名前入力画面）用 */
+        .modal-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.8); display: none; justify-content: center; align-items: center; z-index: 1000; }
+        .modal-content { background: #374151; padding: 3vh; border-radius: 12px; width: 80%; max-width: 400px; text-align: center; box-shadow: 0 4px 6px rgba(0,0,0,0.3); }
+        .modal-content h3 { color: white; margin-bottom: 2vh; font-size: 2.5vh; }
+        .modal-input { width: 100%; padding: 1.5vh; font-size: 2.5vh; margin-bottom: 2vh; border-radius: 6px; border: none; background-color: #f3f4f6; color: #111827; }
+        .modal-buttons { display: flex; justify-content: space-between; gap: 2vh; }
+        .modal-buttons button { flex: 1; margin: 0; }
+        .btn-cancel { background-color: #6b7280; }
+        .btn-cancel:active { background-color: #4b5563; }
+    </style>
+</head>
+<body>
+
+    <!-- 得点エリア -->
+    <div class="scoreboard">
+        <div class="team team-a" id="teamA" oncontextmenu="return false;">
+            <div class="team-name" onclick="changeTeamName(this)">TEAM A (RED)</div>
+            <div class="score" id="scoreA">0</div>
+            <div class="hint">エリアをタップ: +1 / 長押し: -1</div>
+        </div>
+        <div class="team team-b" id="teamB" oncontextmenu="return false;">
+            <div class="team-name" onclick="changeTeamName(this)">TEAM B (BLUE)</div>
+            <div class="score" id="scoreB">0</div>
+            <div class="hint">エリアをタップ: +1 / 長押し: -1</div>
+        </div>
+    </div>
+
+    <!-- 下部コントロールエリア -->
+    <div class="controls-wrapper">
+        <div class="tabs">
+            <button class="tab-btn active" id="tabStopwatch" onclick="switchTab('stopwatch')">ストップウォッチ</button>
+            <button class="tab-btn" id="tabTimer" onclick="switchTab('timer')">繰り返しタイマー</button>
+        </div>
+        <div class="controls-content">
+            <!-- ストップウォッチ -->
+            <div class="panel" id="panelStopwatch">
+                <div class="time-display" id="swDisplay">00:00.0</div>
+                <div class="btn-group">
+                    <button class="btn-primary" id="swStartBtn" onclick="toggleStopwatch()">開始</button>
+                    <button onclick="resetStopwatch()">リセット</button>
+                </div>
+            </div>
+
+            <!-- 繰り返しタイマー -->
+            <div class="panel" id="panelTimer" style="display: none;">
+                <div class="settings-row" id="timerSettings">
+                    <input type="number" id="timerMinutes" value="4" min="1" max="99"> 分 × 
+                    <input type="number" id="timerRounds" value="2" min="1" max="10"> 回
+                </div>
+                <div class="timer-info" id="timerInfo" style="display: none;">
+                    ラウンド <span id="currentRound">1</span> / <span id="totalRounds">2</span>
+                </div>
+                <div class="time-display" id="tmDisplay">04:00</div>
+                <div class="btn-group">
+                    <button class="btn-primary" id="tmStartBtn" onclick="toggleTimer()">開始</button>
+                    <button onclick="resetTimer()">リセット</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- チーム名変更用モーダル -->
+    <div id="nameModal" class="modal-overlay">
+        <div class="modal-content">
+            <h3>チーム名を変更</h3>
+            <input type="text" id="nameInput" class="modal-input" placeholder="チーム名を入力">
+            <div class="modal-buttons">
+                <button onclick="closeNameModal()" class="btn-cancel">キャンセル</button>
+                <button onclick="saveNameModal()" class="btn-primary">保存</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- Web Audio API (オフラインで電子音を鳴らす仕組み) ---
+        let audioCtx;
+        function initAudio() {
+            if (!audioCtx) {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            }
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+        }
+
+        function playBeep() {
+            initAudio();
+            for (let i = 0; i < 3; i++) { // ピ・ピ・ピと3回鳴らす
+                setTimeout(() => {
+                    const oscillator = audioCtx.createOscillator();
+                    const gainNode = audioCtx.createGain();
+                    oscillator.type = 'sine';
+                    oscillator.frequency.setValueAtTime(880, audioCtx.currentTime); // 880Hz (高いラ)
+                    gainNode.gain.setValueAtTime(0.1, audioCtx.currentTime);
+                    oscillator.connect(gainNode);
+                    gainNode.connect(audioCtx.destination);
+                    oscillator.start();
+                    gainNode.gain.exponentialRampToValueAtTime(0.00001, audioCtx.currentTime + 0.1);
+                    oscillator.stop(audioCtx.currentTime + 0.1);
+                }, i * 200); // 200ms間隔
+            }
+        }
+
+        // --- 得点ボードのロジック (タップ・長押し判定) ---
+        let scoreA = 0;
+        let scoreB = 0;
+        let pressTimer;
+        const LONG_PRESS_MS = 600; // 0.6秒で長押し判定
+        let isLongPress = false;
+
+        function updateScoreDisplay() {
+            document.getElementById('scoreA').innerText = scoreA;
+            document.getElementById('scoreB').innerText = scoreB;
+        }
+
+        function handleTouchStart(team) {
+            isLongPress = false;
+            pressTimer = setTimeout(() => {
+                isLongPress = true;
+                // 長押し時の処理 (マイナス)
+                if (team === 'A' && scoreA > 0) scoreA--;
+                if (team === 'B' && scoreB > 0) scoreB--;
+                updateScoreDisplay();
+                navigator.vibrate && navigator.vibrate(50); // 振動(対応機種のみ)
+            }, LONG_PRESS_MS);
+        }
+
+        function handleTouchEnd(team) {
+            if (pressTimer) clearTimeout(pressTimer);
+            if (!isLongPress) {
+                // 短いタップ時の処理 (プラス)
+                if (team === 'A') scoreA++;
+                if (team === 'B') scoreB++;
+                updateScoreDisplay();
+            }
+        }
+
+        // イベントリスナーの登録 (スマホ/iPadのタッチ対応)
+        const elTeamA = document.getElementById('teamA');
+        const elTeamB = document.getElementById('teamB');
+
+        const bindPressEvents = (el, team) => {
+            el.addEventListener('touchstart', (e) => { 
+                if (e.target.classList.contains('team-name')) return;
+                e.preventDefault(); 
+                handleTouchStart(team); 
+            });
+            el.addEventListener('touchend', (e) => { 
+                if (e.target.classList.contains('team-name')) return;
+                e.preventDefault(); 
+                handleTouchEnd(team); 
+            });
+            el.addEventListener('touchcancel', () => clearTimeout(pressTimer));
+            
+            // マウス操作（PCでのテスト用）
+            el.addEventListener('mousedown', (e) => {
+                if (e.target.classList.contains('team-name')) return;
+                handleTouchStart(team);
+            });
+            el.addEventListener('mouseup', (e) => {
+                if (e.target.classList.contains('team-name')) return;
+                handleTouchEnd(team);
+            });
+            el.addEventListener('mouseleave', () => clearTimeout(pressTimer));
+        };
+
+        bindPressEvents(elTeamA, 'A');
+        bindPressEvents(elTeamB, 'B');
+
+        // チーム名変更処理 (モーダル制御)
+        let currentEditingTeamEl = null;
+
+        function changeTeamName(el) {
+            currentEditingTeamEl = el;
+            const currentName = el.innerText;
+            const inputEl = document.getElementById('nameInput');
+            inputEl.value = currentName;
+            document.getElementById('nameModal').style.display = 'flex';
+            // 少し遅らせてフォーカスを当てる（ソフトウェアキーボードを出しやすくするため）
+            setTimeout(() => inputEl.focus(), 100);
+        }
+
+        function closeNameModal() {
+            document.getElementById('nameModal').style.display = 'none';
+            currentEditingTeamEl = null;
+        }
+
+        function saveNameModal() {
+            const newName = document.getElementById('nameInput').value;
+            if (newName.trim() !== "" && currentEditingTeamEl) {
+                currentEditingTeamEl.innerText = newName;
+            }
+            closeNameModal();
+        }
+
+        // --- ストップウォッチのロジック ---
+        let swStartTime;
+        let swElapsedTime = 0;
+        let swInterval;
+        let isSwRunning = false;
+
+        function formatStopwatch(ms) {
+            const totalSec = Math.floor(ms / 1000);
+            const m = Math.floor(totalSec / 60).toString().padStart(2, '0');
+            const s = (totalSec % 60).toString().padStart(2, '0');
+            const dec = Math.floor((ms % 1000) / 100);
+            return `${m}:${s}.${dec}`;
+        }
+
+        function toggleStopwatch() {
+            const btn = document.getElementById('swStartBtn');
+            if (isSwRunning) {
+                clearInterval(swInterval);
+                btn.innerText = '再開';
+                btn.classList.remove('btn-danger');
+                btn.classList.add('btn-primary');
+            } else {
+                swStartTime = Date.now() - swElapsedTime;
+                swInterval = setInterval(() => {
+                    swElapsedTime = Date.now() - swStartTime;
+                    document.getElementById('swDisplay').innerText = formatStopwatch(swElapsedTime);
+                }, 100);
+                btn.innerText = '停止';
+                btn.classList.remove('btn-primary');
+                btn.classList.add('btn-danger');
+            }
+            isSwRunning = !isSwRunning;
+        }
+
+        function resetStopwatch() {
+            clearInterval(swInterval);
+            isSwRunning = false;
+            swElapsedTime = 0;
+            document.getElementById('swDisplay').innerText = '00:00.0';
+            const btn = document.getElementById('swStartBtn');
+            btn.innerText = '開始';
+            btn.classList.remove('btn-danger');
+            btn.classList.add('btn-primary');
+        }
+
+        // --- 繰り返しタイマーのロジック ---
+        let tmTotalMs = 0;
+        let tmRemainingMs = 0;
+        let tmInterval;
+        let isTmRunning = false;
+        let currentRound = 1;
+        let totalRounds = 1;
+
+        function formatTimer(ms) {
+            const totalSec = Math.ceil(ms / 1000);
+            const m = Math.floor(totalSec / 60).toString().padStart(2, '0');
+            const s = (totalSec % 60).toString().padStart(2, '0');
+            return `${m}:${s}`;
+        }
+
+        function toggleTimer() {
+            initAudio(); // iOS対策: ユーザー操作時にAudioContextを初期化
+            const btn = document.getElementById('tmStartBtn');
+            const settingsRow = document.getElementById('timerSettings');
+            const infoRow = document.getElementById('timerInfo');
+
+            if (!isTmRunning && tmRemainingMs === 0) {
+                // 初回スタート
+                const mins = parseInt(document.getElementById('timerMinutes').value) || 4;
+                totalRounds = parseInt(document.getElementById('timerRounds').value) || 2;
+                currentRound = 1;
+                tmTotalMs = mins * 60 * 1000;
+                tmRemainingMs = tmTotalMs;
+                
+                settingsRow.style.display = 'none';
+                infoRow.style.display = 'block';
+                document.getElementById('totalRounds').innerText = totalRounds;
+                document.getElementById('currentRound').innerText = currentRound;
+            }
+
+            if (isTmRunning) {
+                clearInterval(tmInterval);
+                btn.innerText = '再開';
+                btn.classList.remove('btn-danger');
+                btn.classList.add('btn-primary');
+            } else {
+                let lastTime = Date.now();
+                tmInterval = setInterval(() => {
+                    const now = Date.now();
+                    tmRemainingMs -= (now - lastTime);
+                    lastTime = now;
+
+                    if (tmRemainingMs <= 0) {
+                        tmRemainingMs = 0;
+                        clearInterval(tmInterval);
+                        playBeep(); // 時間切れで音を鳴らす
+
+                        if (currentRound < totalRounds) {
+                            // 次のラウンドへ準備
+                            currentRound++;
+                            document.getElementById('currentRound').innerText = currentRound;
+                            tmRemainingMs = tmTotalMs; // 時間リセット
+                            isTmRunning = false;
+                            btn.innerText = '次を開始';
+                            btn.classList.remove('btn-danger');
+                            btn.classList.add('btn-primary');
+                        } else {
+                            // 全ラウンド終了
+                            btn.innerText = '終了';
+                            btn.disabled = true;
+                            isTmRunning = false;
+                        }
+                    }
+                    document.getElementById('tmDisplay').innerText = formatTimer(tmRemainingMs);
+                }, 100);
+                
+                if(tmRemainingMs > 0){
+                    btn.innerText = '停止';
+                    btn.classList.remove('btn-primary');
+                    btn.classList.add('btn-danger');
+                }
+            }
+            if(tmRemainingMs > 0) {
+                isTmRunning = !isTmRunning;
+            }
+        }
+
+        function resetTimer() {
+            clearInterval(tmInterval);
+            isTmRunning = false;
+            tmRemainingMs = 0;
+            const mins = parseInt(document.getElementById('timerMinutes').value) || 4;
+            document.getElementById('tmDisplay').innerText = formatTimer(mins * 60 * 1000);
+            
+            document.getElementById('timerSettings').style.display = 'flex';
+            document.getElementById('timerInfo').style.display = 'none';
+            
+            const btn = document.getElementById('tmStartBtn');
+            btn.innerText = '開始';
+            btn.disabled = false;
+            btn.classList.remove('btn-danger');
+            btn.classList.add('btn-primary');
+        }
+
+        // 初期表示設定
+        resetTimer();
+
+        // --- タブ切り替えロジック ---
+        function switchTab(tabId) {
+            document.getElementById('panelStopwatch').style.display = tabId === 'stopwatch' ? 'flex' : 'none';
+            document.getElementById('panelTimer').style.display = tabId === 'timer' ? 'flex' : 'none';
+            
+            if (tabId === 'stopwatch') {
+                document.getElementById('tabStopwatch').classList.add('active');
+                document.getElementById('tabTimer').classList.remove('active');
+            } else {
+                document.getElementById('tabTimer').classList.add('active');
+                document.getElementById('tabStopwatch').classList.remove('active');
+            }
+        }
+    </script>
+</body>
+</html>
